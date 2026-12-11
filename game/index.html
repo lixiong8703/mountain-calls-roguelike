@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>When the Mountain Calls — ASCII roguelike: every price printed before you pay it</title>
+<style>
+  body { margin:0; background:#070d16; color:#e8eef7; font-family:ui-monospace,Menlo,Consolas,monospace; }
+  header { padding:7px 18px 2px; display:flex; justify-content:space-between; align-items:baseline; }
+  h1 { font-size:25px; margin:0; letter-spacing:.5px; }
+  h1 .at { color:#ffd75e; }
+  .tag { color:#9ad1ff; font-size:16px; }
+  main { display:flex; gap:14px; padding:4px 14px; align-items:flex-start; }
+  canvas { border:2px solid #33507a; border-radius:6px; flex:none; }
+  aside { width:472px; font-size:14px; line-height:1.32; }
+  .box { background:#0e1828; border:1px solid #2a4568; border-radius:6px; padding:6px 10px; margin-bottom:7px; }
+  #choices { border-color:#ffd75e; background:#181408; font-size:15.5px; }
+  #choices div { margin:5px 0; }
+  .warn { color:#ff8a8a; } .clue { color:#ffe9a8; }
+  .chip { display:inline-block; background:#16263f; border:1px solid #33507a; border-radius:4px; padding:1px 6px; margin:2px 0; }
+  #log { color:#b9c8dc; font-size:13px; }
+  footer { padding:3px 18px 6px; color:#93a7c0; font-size:13px; display:flex; justify-content:space-between; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="at">@</span> WHEN THE MOUNTAIN CALLS</h1>
+  <div class="tag">nine regions · one quest · every price printed before you pay it</div>
+</header>
+<main>
+  <canvas id="canvas" width="756" height="480"></canvas>
+  <aside>
+    <div class="box" id="status"></div>
+    <div class="box" id="intent"></div>
+    <div class="box" id="choices"></div>
+    <div class="box" id="pack"></div>
+    <div class="box" id="log"></div>
+  </aside>
+</main>
+<footer>
+  <div>WASD/arrows move · [F] strike · [V] shove · [1-9] gear · [E] shrine · [.] wait · [R]/[N] seed · Death ends the run.</div>
+  <div>Art: pure ASCII in code — no external packs.</div>
+</footer>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
