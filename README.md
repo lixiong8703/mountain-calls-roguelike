@@ -22,7 +22,11 @@ price totals **every** damaging intent that will still land that turn —
 cover shot: strike the wolf and you take 4 (wolf 2 + crow 2); shove it into
 the chasm, pin it with your last piton, or step south, and the crow's 2
 still lands. Retreating out of range or behind rock really does make a
-telegraphed shot/charge miss, and the panel prices that too:
+telegraphed shot/charge miss, and the panel prices that too. Prices are
+not modelled: the panel simulates each answer through the real turn
+(enemy movement, deaths, teleports, knockback, quest rest) on a cloned
+state and prints the HP difference — a fuzz test checks quoted vs paid
+HP over 2000 dense random encounters:
 
 - **[F] Strike** — kills, or it lives and its intent lands
 - **[V] Shove** — into a chasm (dies, loot lost, span cracks), rock (stunned),

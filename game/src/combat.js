@@ -5,6 +5,7 @@
 // one source of truth — a quoted price cannot point at a different enemy.
 import { SOLID, ENEMY_TYPES, regionAt } from './world.js';
 import { GEAR, packList } from './gear.js';
+import { act } from './game.js'; // circular by design: act is only called at panel time, never at module load
 
 export const dist = (a, b) => Math.abs(a.x - (b.x ?? b.px)) + Math.abs(a.y - (b.y ?? b.py));
 export const tileAt = (s, x, y) => (s.grid[y] && s.grid[y][x]) || '#';
@@ -23,7 +24,7 @@ export function computeIntent(s, e) {
   if (e.type === 'crow') {
     if (aligned && d <= 6 && lineClear(s, e.x, e.y, s.px, s.py))
       return { kind: 'SHOOT', dmg: 2, tx: s.px, ty: s.py, text: 'SHOOT you for 2 (line is clear)' };
-    return { kind: 'WATCH', dmg: 0, text: 'watching — step into its row/column and it shoots' };
+    return { kind: 'WATCH', dmg: 0, text: 'watching — step into its row/column and it shoots next turn' };
   }
   if (e.type === 'goat' && aligned && d >= 2 && d <= 4 && lineClear(s, e.x, e.y, s.px, s.py))
     return { kind: 'CHARGE', dmg: 2, tx: s.px, ty: s.py, text: 'CHARGE you for 2 and knock you back' };
@@ -161,7 +162,7 @@ export function gearPlan(s, kind) {
     if (!affected.length && !hunter) return { valid: false, kind, reason: 'nothing within earshot (6) hears the bell' };
     return { valid: true, kind, affected, disabled: new Set(affected.map((e) => e.id)),
       beastDrive: affected.some((e) => e.type === 'beast'), hunter,
-      text: `RING bell: spend ${last}, ${affected.length ? affected.map((e) => e.name).join(' + ') + ' flee(s) 2 turns' : 'nothing scatters'}${hunter ? ', but a pass hunter answers it (arrives nearby, acts next turn)' : ''}` };
+      text: `RING bell: spend ${last}, ${affected.length ? affected.map((e) => e.name).join(' + ') + ' flee(s) 2 turns' : 'nothing scatters'}${hunter ? ', but a pass hunter answers it (teleports in, acts next turn)' : ''}` };
   }
   if (kind === 'oil') {
     if (facing === '*') return { valid: true, kind, effect: 'burn', disabled: new Set(),
@@ -201,10 +202,46 @@ function shovePlan(s, e) {
   if (tile === '*') return { disabled: new Set([e.id]), enemyPos: new Map([[e.id, [nx, ny]]]),
     text: `SHOVE ${e.name} into bramble: 2 damage${e.hp <= 2 ? ', it dies' : ''}, tangled a turn` };
   return { disabled: new Set(), enemyPos: new Map([[e.id, [nx, ny]]]),
-    text: `SHOVE ${e.name} back${tile === '=' ? ' along the bridge' : ''}: space bought, its adjacent intent now misses` };
+    text: `SHOVE ${e.name} back${tile === '=' ? ' along the bridge' : ''}: space bought` };
 }
-// THE panel: four priced answers to the current ordinary encounter. Each line
-// totals every damaging intent that still lands after that answer.
+// THE panel: four priced answers to the current ordinary encounter. Prices
+// are not modelled — each answer is SIMULATED on a cloned state through the
+// real act() turn (enemy movement, deaths, teleports, knockback, quest rest,
+// home-gate win and all), and the HP difference is printed. A quoted price
+// therefore cannot diverge from what act() will actually charge.
+function cloneState(s) {
+  return { ...s, grid: s.grid.map((r) => [...r]), pack: { ...s.pack },
+    enemies: s.enemies.map((e) => ({ ...e, intent: e.intent ? { ...e.intent } : null })),
+    loot: s.loot.map((l) => ({ ...l })), log: [], facing: [...s.facing],
+    over: s.over ? { ...s.over } : null, returnChanges: [...s.returnChanges] };
+}
+function simPrice(s, action) {
+  const c = cloneState(s);
+  const spent = act(c, action);
+  if (!spent) return { spent: false, text: 'no turn spent' };
+  const delta = s.hp - c.hp; // >0 paid, <0 net healed (ration / quest rest)
+  const parts = [];
+  for (const line of c.log) {
+    const hurt = line.match(/^You take (\d+) \((.+)\)\./);
+    if (hurt) {
+      const words = hurt[2].split(' ');
+      const kind = words[words.length - 1];
+      const label = ['lunge', 'shoot', 'charge', 'trample', 'grab', 'maul'].includes(kind)
+        ? [...words.slice(0, -1), kind.toUpperCase()].join(' ') : hurt[2];
+      parts.push(`${label} ${hurt[1]}`);
+    } else if (/steals a/.test(line)) parts.push(line.replace('The shade steals a ', 'shade steals ').replace(/\.$/, ''));
+    else if (/slides past/.test(line)) parts.push('charge slides past you');
+    else if (/^Knocked back/.test(line)) parts.push('knocked back');
+    else if (/^QUEST DONE/.test(line)) parts.push('quest done, shrine rest +4 HP');
+    else if (/^HOME\./.test(line)) parts.push('HOME — run won, no enemy turn');
+    else if (/answers the bell/.test(line)) parts.push('hunter answers the bell');
+  }
+  let text = delta > 0 ? `you take ${delta} HP${parts.length ? ` (${parts.join('; ')})` : ''}`
+    : delta < 0 ? `net +${-delta} HP${parts.length ? ` (${parts.join('; ')})` : ''} — HP ${s.hp} → ${Math.max(0, c.hp)}`
+    : `no HP lost this turn${parts.length ? ` (${parts.join('; ')})` : ''}`;
+  if (c.over && !c.over.win) text += ` — LETHAL at your HP ${s.hp}`;
+  return { spent: true, delta, clone: c, text };
+}
 export function choicesNow(s) {
   if (s.over) return [`Run over — ${s.over.win ? 'you are home' : 'death ends the run'}. Press R to run seed ${s.seed} again, N for a new seed.`];
   const e = threat(s);
@@ -223,40 +260,42 @@ export function choicesNow(s) {
   const fx = s.px + s.facing[0], fy = s.py + s.facing[1], facingTile = tileAt(s, fx, fy);
   const target = adjacentTarget(s);
   if (facingTile === 'I' || facingTile === '*') {
-    const cost = facingTile === 'I' ? 2 : 1;
-    lines.push(`[F] STRIKE the ${facingTile === 'I' ? 'ice wall' : 'bramble'} you face: clears it, ${priceSuffix(s, residualPrice(s), cost)}`);
+    lines.push(`[F] STRIKE the ${facingTile === 'I' ? 'ice wall' : 'bramble'} you face: clears it; ${simPrice(s, { type: 'strike' }).text}`);
   } else if (target) {
     const kills = target.hp <= 3;
     const beastFlees = !kills && target.type === 'beast' && target.hp - 3 <= 3 && s.questKind === 'beast' && !s.questDone;
-    const disabled = kills || beastFlees ? new Set([target.id]) : new Set();
-    lines.push(`[F] STRIKE ${target.name} (HP ${target.hp}): ${kills ? 'kills it' : beastFlees ? 'wounds it past bearing — it flees the shrine' : `3 damage, it lives at HP ${target.hp - 3}`}; ${priceSuffix(s, residualPrice(s, { disabled }))}`);
+    lines.push(`[F] STRIKE ${target.name} (HP ${target.hp}): ${kills ? 'kills it' : beastFlees ? 'wounds it past bearing — it flees the shrine' : `3 damage, it lives at HP ${target.hp - 3}`}; ${simPrice(s, { type: 'strike' }).text}`);
   } else {
     lines.push(`[F] STRIKE: nothing adjacent (no turn spent) — closing in means facing ${e.name}'s ${e.intent.text}`);
   }
   if (target) {
     const plan = shovePlan(s, target);
-    lines.push(`[V] ${plan.text}; ${priceSuffix(s, residualPrice(s, plan))}`);
+    lines.push(`[V] ${plan.text}; ${simPrice(s, { type: 'shove' }).text}`);
   } else lines.push(`[V] SHOVE: needs adjacency — the ground here is ${tileAt(s, s.px, s.py) === '=' ? 'a bridge span' : 'open stone'}`);
   const slotOf = (kind) => packList(s).find((p) => p.kind === kind)?.slot;
   const candidates = ['piton', 'salt', 'bell', 'oil', 'rope', 'ration']
     .filter((k) => s.pack[k]).map((k) => gearPlan(s, k)).filter((p) => p.valid);
   const answersThreat = (p) => p.disabled.has(e.id) ||
-    (p.kind === 'oil' && p.slick && e.intent.kind === 'CHARGE');
+    (p.kind === 'oil' && p.slick && e.intent.kind === 'CHARGE') ||
+    (p.kind === 'bell' && e.type === 'hunter');
   const gear = candidates.find(answersThreat) ||
     candidates.find((p) => p.disabled.size || p.effect || p.heal);
-  lines.push(gear
-    ? `[${slotOf(gear.kind)}] ${gear.text}; ${priceSuffix(s, residualPrice(s, gear))}${gear.heal ? ` (net HP ${Math.min(s.maxHp, s.hp + gear.heal) - residualPrice(s, gear).dmg})` : ''}`
-    : `[gear] no carried verb answers ${e.name} right now — loot first, drop with X, or pay in HP`);
+  if (gear) {
+    const sim = simPrice(s, { type: 'gear', kind: gear.kind });
+    lines.push(`[${slotOf(gear.kind)}] ${gear.text}; ${sim.text}${gear.heal ? ` (net HP ${Math.max(0, sim.clone.hp)})` : ''}`);
+  } else {
+    lines.push(`[gear] no carried verb answers ${e.name} right now — loot first, drop with X, or pay in HP`);
+  }
   let best = null;
   for (const [dx, dy, label] of [[0, -1, 'north'], [0, 1, 'south'], [-1, 0, 'west'], [1, 0, 'east']]) {
     const out = stepOutcome(s, dx, dy);
     if (!out.valid) continue;
-    const res = residualPrice(s, { px: out.x, py: out.y });
-    const total = out.hp + res.dmg;
-    if (!best || total < best.total) best = { label, out, res, total };
+    const sim = simPrice(s, { type: 'move', dx, dy });
+    if (!best || sim.delta < best.sim.delta ||
+        (sim.delta === best.sim.delta && sim.clone.over?.win && !best.sim.clone.over?.win)) best = { label, out, sim };
   }
   lines.push(best
-    ? `[move] STEP ${best.label} (cheapest of 4): ${best.out.notes.length ? best.out.notes.join('; ') + '; ' : ''}${priceSuffix(s, best.res, best.out.hp)}`
+    ? `[move] STEP ${best.label} (cheapest of 4): ${best.out.notes.length ? best.out.notes.join('; ') + '; ' : ''}${best.sim.text}`
     : '[move] STEP: boxed in — strike, shove or spend gear');
   return lines;
 }

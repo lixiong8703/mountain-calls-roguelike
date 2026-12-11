@@ -49,7 +49,7 @@ export function act(s, action) {
   else if (action.type === 'interact') spent = interact(s);
   if (!spent) return false;
   s.turn++;
-  if (!s.over) enemyTurn(s);
+  if (!s.over) { enemyTurn(s); if (!s.over) { pickup(s); checkTiles(s); } } // knockback can land you on loot/clue/home
   refreshIntents(s);
   return true;
 }
@@ -79,7 +79,8 @@ function pickup(s) {
 // Drop one carried item at your feet (free action). The relic cannot be dropped.
 function dropGear(s, kind) {
   const kinds = Object.keys(s.pack).filter((k) => k !== 'relic' && s.pack[k] > 0);
-  const drop = kind && kinds.includes(kind) ? kind : kinds[kinds.length - 1];
+  if (kind && !kinds.includes(kind)) { log(s, `Cannot drop ${kind}.`); return false; }
+  const drop = kind || kinds[kinds.length - 1];
   if (!drop) { log(s, 'Nothing droppable in the pack.'); return false; }
   const lootHereBefore = s.loot.some((l) => l.x === s.px && l.y === s.py);
   spendGear(s, drop);

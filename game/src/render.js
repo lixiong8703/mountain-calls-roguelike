@@ -31,7 +31,7 @@ export function draw(s, els) {
     ctx.fillStyle = regionOf(s).n === r.n ? '#ffd75e' : '#aebdd2';
     ctx.fillText(`R${r.n} ${r.name}`, x, y);
   }
-  for (const l of s.loot) { ctx.font = 'bold 16px ui-monospace, monospace'; ctx.fillStyle = '#ffe27a'; ctx.fillText(GEAR[l.kind].glyph, l.x * cw + 1, l.y * ch + ch / 2 + 1); }
+  for (const l of s.loot) { ctx.globalAlpha = dark && regionAt(l.x, l.y).n === 6 ? 0.25 : 1; ctx.font = 'bold 16px ui-monospace, monospace'; ctx.fillStyle = '#ffe27a'; ctx.fillText(GEAR[l.kind].glyph, l.x * cw + 1, l.y * ch + ch / 2 + 1); } ctx.globalAlpha = 1;
   const t = s.over ? null : threat(s);
   for (const e of s.enemies) {
     if (e.hp <= 0) continue;
