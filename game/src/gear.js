@@ -6,7 +6,7 @@ export const GEAR = {
   bell:   { glyph: 'o', name: 'hand bell',  verb: 'RING',   hint: 'crows flee, wolves hesitate — but hunters hear it' },
   oil:    { glyph: '~', name: 'oil flask',  verb: 'SLICK',  hint: 'slicks stone so chargers slide; burns bramble' },
   lamp:   { glyph: '(', name: 'storm lamp', verb: 'CARRY',  hint: 'passive: you can see in the Dark Gallery' },
-  ration: { glyph: '%', name: 'ration',     verb: 'EAT',    hint: 'eat: +4 HP, costs your turn' },
+  ration: { glyph: '%', name: 'ration',     verb: 'EAT',    hint: 'eat: +5 HP, costs your turn' },
 };
 export const PACK_CAP = 8;
 export const packCount = (pack) => Object.values(pack).reduce((a, b) => a + b, 0);

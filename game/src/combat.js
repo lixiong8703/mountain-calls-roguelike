@@ -23,7 +23,7 @@ export function computeIntent(s, e) {
     return { kind: 'WATCH', dmg: 0, text: 'watching — step into its row/column and it shoots' };
   }
   if (e.type === 'goat' && aligned && d >= 2 && d <= 4 && lineClear(s, e.x, e.y, s.px, s.py))
-    return { kind: 'CHARGE', dmg: 3, tx: s.px, ty: s.py, text: 'CHARGE you for 3 and knock you back' };
+    return { kind: 'CHARGE', dmg: 2, tx: s.px, ty: s.py, text: 'CHARGE you for 2 and knock you back' };
   if (d === 1) return { kind: t.intent, dmg: t.dmg, tx: s.px, ty: s.py,
     text: e.type === 'shade' ? 'GRAB: steal 1 gear use and hurt you 1' : `${t.intent} you for ${t.dmg}` };
   if (d <= 7) return { kind: 'STALK', dmg: 0, text: `stalking closer (${d} away)` };
@@ -51,9 +51,9 @@ export function choicesNow(s) {
   const e = threat(s);
   if (!e) return ['No threat in reach — walk, loot, read the clue stone (?).'];
   const lines = [];
-  const kills = e.hp <= 2;
+  const kills = e.hp <= 3;
   const adjacent = dist(e, { x: s.px, y: s.py }) === 1;
-  if (adjacent) lines.push(`[F] STRIKE ${e.name} (HP ${e.hp}): ${kills ? 'kills it — its intent dies with it' : `2 damage, it lives and ${e.intent.text}`}`);
+  if (adjacent) lines.push(`[F] STRIKE ${e.name} (HP ${e.hp}): ${kills ? 'kills it — its intent dies with it' : `3 damage, it lives and ${e.intent.text}`}`);
   else lines.push(`[F] STRIKE: nothing adjacent — close in and ${e.intent.text}`);
   if (adjacent) lines.push(`[V] ${shoveOutcome(s, e)}`);
   else lines.push(`[V] SHOVE: needs adjacency — the ground here is ${tileAt(s, s.px, s.py) === '=' ? 'a bridge span' : 'open stone'}`);

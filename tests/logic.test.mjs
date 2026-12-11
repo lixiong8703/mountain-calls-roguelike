@@ -45,7 +45,7 @@ check('cover encounter prices 4 different answers', () => {
   const s = shotState('cover', '732');
   const lines = choicesNow(s);
   assert.equal(lines.length, 4, lines.join(' | '));
-  assert.match(lines[0], /STRIKE ridge wolf.*lives and LUNGE you for 3/);
+  assert.match(lines[0], /STRIKE ridge wolf.*lives and LUNGE you for 2/);
   assert.match(lines[1], /SHOVE ridge wolf into the chasm.*loot is lost.*span cracks/);
   assert.match(lines[2], /PIN ridge wolf: spend your LAST piton/);
   assert.match(lines[3], /STEP .*safe, intent misses|into a crow shot/);

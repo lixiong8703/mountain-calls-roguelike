@@ -10,7 +10,7 @@ export function createGame(seed) {
     seed: String(seed), grid: w.grid, questKind: w.questKind, clue: w.clue,
     clueStone: w.clueStone, shrine: w.shrine, changedRegion: w.changedRegion,
     loot: w.loot, enemies: w.enemies, px: w.start.x, py: w.start.y,
-    hp: 12, maxHp: 12, turn: 0, pack: { piton: 1, ration: 1 }, facing: [1, 0],
+    hp: 14, maxHp: 14, turn: 0, pack: { piton: 1, ration: 1 }, facing: [1, 0],
     phase: 'out', questDone: false, over: null, log: [], clueRead: false,
     returnChanges: [], kills: 0, gearSpent: 0, rng: makeRng('run:' + seed),
   };
@@ -32,7 +32,8 @@ function kill(s, e, how) {
 }
 function completeQuest(s, how) {
   s.questDone = true; s.phase = 'return';
-  log(s, `QUEST DONE: ${how}. Now get home to R1 — the pass has changed.`);
+  s.hp = Math.min(s.maxHp, s.hp + 4);
+  log(s, `QUEST DONE: ${how}. The shrine lets you rest (+4 HP). Now get home to R1 — the pass has changed.`);
   for (const c of transformReturn(s)) log(s, 'CHANGED: ' + c);
 }
 // One player action = one turn. Returns true if the turn was spent.
@@ -93,7 +94,7 @@ function strike(s) {
   if (tileAt(s, x, y) === '*') { s.grid[y][x] = '.'; hurt(s, 1, 'bramble'); log(s, 'You hack the bramble clear — noisily.'); return true; }
   const e = adjacentEnemy(s);
   if (!e) { log(s, 'Nothing adjacent to strike.'); return false; }
-  e.hp -= 2; log(s, `You strike ${e.name} for 2 (HP ${Math.max(0, e.hp)}).`);
+  e.hp -= 3; log(s, `You strike ${e.name} for 3 (HP ${Math.max(0, e.hp)}).`);
   if (e.hp <= 0) kill(s, e, 'dies');
   else if (e.type === 'beast' && e.hp <= 3 && s.questKind === 'beast' && !s.questDone) { e.fleeing = 99; completeQuest(s, 'the Old Beast flees the shrine'); }
   return true;
@@ -120,7 +121,7 @@ function useGear(s, kind) {
   if (!s.pack[kind]) { log(s, `No ${GEAR[kind].name} carried.`); return false; }
   const near = s.enemies.filter((e) => e.hp > 0).sort((a, b) => dist(a, s) - dist(b, s))[0];
   const spend = () => { spendGear(s, kind); s.gearSpent++; };
-  if (kind === 'ration') { if (s.hp >= s.maxHp) { log(s, 'Already at full HP.'); return false; } spend(); s.hp = Math.min(s.maxHp, s.hp + 4); log(s, `You eat. HP ${s.hp}/${s.maxHp}.`); return true; }
+  if (kind === 'ration') { if (s.hp >= s.maxHp) { log(s, 'Already at full HP.'); return false; } spend(); s.hp = Math.min(s.maxHp, s.hp + 5); log(s, `You eat. HP ${s.hp}/${s.maxHp}.`); return true; }
   if (kind === 'lamp') { log(s, 'The lamp is passive: the Dark Gallery is lit while you carry it.'); return false; }
   if (kind === 'piton') {
     const e = adjacentEnemy(s);
@@ -203,6 +204,7 @@ function enemyTurn(s) {
           if (kinds.length) { const k = kinds[0]; spendGear(s, k); log(s, `The shade steals a ${GEAR[k].name}.`); }
         }
         hurt(s, it.dmg, `${e.name} ${it.kind.toLowerCase()}`);
+        if (it.kind === 'SHOOT') e.pinned = Math.max(e.pinned, 1); // crow reloads a turn
         if (it.kind === 'CHARGE' || it.kind === 'TRAMPLE') {
           const dx = Math.sign(s.px - e.x), dy = Math.sign(s.py - e.y);
           const nx = s.px + dx, ny = s.py + dy;
@@ -214,7 +216,7 @@ function enemyTurn(s) {
       log(s, `${e.name}'s ${it.kind} misses — you moved.`);
     }
     // Stalk toward the player when close (same region-ish range), one tile.
-    if (d <= 7 && d > 1) {
+    if (d <= 4 && d > 1 && regionAt(e.x, e.y).n === regionAt(s.px, s.py).n) {
       const options = [[Math.sign(s.px - e.x), 0], [0, Math.sign(s.py - e.y)]].filter(([a, b]) => a || b);
       for (const [dx, dy] of options) {
         const nx = e.x + dx, ny = e.y + dy;

@@ -85,7 +85,7 @@ export function generate(seed) {
   const lootPlan = [
     ['piton', 1], ['ration', 1], ['salt', 2], ['piton', 2], ['bell', 2], ['salt', 3],
     ['oil', 4], ['rope', 4], ['lamp', 5], ['oil', 5], ['rope', 6], ['piton', 7],
-    ['ration', 8], ['salt', 8], ['bell', 7],
+    ['ration', 8], ['salt', 8], ['bell', 7], ['ration', 4], ['ration', 6],
   ];
   const loot = [];
   for (const [kind, rn] of lootPlan) {
@@ -97,8 +97,8 @@ export function generate(seed) {
   }
   // Ordinary enemies per region (the encounters the game is judged on).
   const spawns = [
-    ['wolf', 2], ['crow', 2], ['wolf', 3], ['goat', 4], ['crow', 4], ['boar', 5],
-    ['shade', 6], ['wolf', 7], ['crow', 7], ['boar', 8], ['wolf', 8], ['goat', 8],
+    ['wolf', 2], ['crow', 3], ['goat', 4], ['boar', 5],
+    ['shade', 6], ['wolf', 7], ['crow', 7], ['boar', 8],
   ];
   const enemies = [];
   for (const [type, rn] of spawns) {
@@ -115,13 +115,13 @@ export function generate(seed) {
 }
 
 export const ENEMY_TYPES = {
-  wolf:  { glyph: 'w', name: 'ridge wolf', hp: 4, intent: 'LUNGE', dmg: 3 },
+  wolf:  { glyph: 'w', name: 'ridge wolf', hp: 4, intent: 'LUNGE', dmg: 2 },
   crow:  { glyph: 'c', name: 'stone crow', hp: 2, intent: 'SHOOT', dmg: 2 },
-  goat:  { glyph: 'g', name: 'ram goat', hp: 5, intent: 'CHARGE', dmg: 3 },
+  goat:  { glyph: 'g', name: 'ram goat', hp: 5, intent: 'CHARGE', dmg: 2 },
   boar:  { glyph: 'b', name: 'bramble boar', hp: 6, intent: 'TRAMPLE', dmg: 2 },
   shade: { glyph: 's', name: 'gallery shade', hp: 3, intent: 'GRAB', dmg: 1 },
-  beast: { glyph: 'B', name: 'the Old Beast', hp: 9, intent: 'MAUL', dmg: 4 },
-  hunter:{ glyph: 'h', name: 'pass hunter', hp: 5, intent: 'LUNGE', dmg: 3 },
+  beast: { glyph: 'B', name: 'the Old Beast', hp: 9, intent: 'MAUL', dmg: 3 },
+  hunter:{ glyph: 'h', name: 'pass hunter', hp: 5, intent: 'LUNGE', dmg: 2 },
 };
 let enemySeq = 0;
 export function makeEnemy(type, x, y) {
