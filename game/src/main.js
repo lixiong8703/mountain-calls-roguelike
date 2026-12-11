@@ -25,6 +25,11 @@ addEventListener('keydown', (ev) => {
     const item = packList(state)[Number(key) - 1];
     if (item) act(state, { type: 'gear', kind: item.kind });
   }
+  else if (/^[!@#$%^&*(]$/.test(key)) { // Shift+slot drops that item (free)
+    const item = packList(state)['!@#$%^&*('.indexOf(key)];
+    if (item) act(state, { type: 'drop', kind: item.kind });
+  }
+  else if (key === 'x' || key === 'X') act(state, { type: 'drop' });
   else if (key === 'r' || key === 'R') state = createGame(seed);
   else if (key === 'n' || key === 'N') state = createGame(String(Math.floor(Math.random() * 90000 + 1000)));
   else return;

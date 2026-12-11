@@ -1,8 +1,9 @@
 // logic.test.mjs — run: node tests/logic.test.mjs
 import assert from 'node:assert';
-import { generate, REGIONS, SOLID, regionAt } from '../game/src/world.js';
+import { generate, REGIONS, SOLID, regionAt, transformReturn } from '../game/src/world.js';
 import { createGame, act } from '../game/src/game.js';
-import { choicesNow, threat } from '../game/src/combat.js';
+import { choicesNow, threat, gearPlan, darkHides, refreshIntents } from '../game/src/combat.js';
+import { PACK_CAP, packCount } from '../game/src/gear.js';
 import { shotState } from '../game/src/shots.js';
 
 let passed = 0;
@@ -45,10 +46,11 @@ check('cover encounter prices 4 different answers', () => {
   const s = shotState('cover', '732');
   const lines = choicesNow(s);
   assert.equal(lines.length, 4, lines.join(' | '));
-  assert.match(lines[0], /STRIKE ridge wolf.*lives and LUNGE you for 2/);
-  assert.match(lines[1], /SHOVE ridge wolf into the chasm.*loot is lost.*span cracks/);
-  assert.match(lines[2], /PIN ridge wolf: spend your LAST piton/);
-  assert.match(lines[3], /STEP .*safe, intent misses|into a crow shot/);
+  // Two live threats: every line totals wolf AND crow where both still land.
+  assert.match(lines[0], /STRIKE ridge wolf.*you take 4 HP \(ridge wolf LUNGE 2; stone crow SHOOT 2\)/);
+  assert.match(lines[1], /SHOVE ridge wolf into the chasm.*loot is lost.*span cracks.*you take 2 HP \(stone crow SHOOT 2\)/);
+  assert.match(lines[2], /PIN ridge wolf: spend your LAST iron piton.*you take 2 HP \(stone crow SHOOT 2\)/);
+  assert.match(lines[3], /STEP south.*you take 2 HP \(stone crow SHOOT 2\)/);
   assert.equal(threat(s).name, 'ridge wolf');
 });
 check('shove into chasm kills, loses loot, cracks span', () => {
@@ -59,18 +61,26 @@ check('shove into chasm kills, loses loot, cracks span', () => {
   assert.equal(s.grid[3][9], ' ');
   assert.ok(!s.loot.some((l) => l.x === 9 && l.y === 3));
 });
-check('pin cancels intent; strike leaves priced damage', () => {
+check('pin cancels wolf intent; crow shot still lands exactly as priced', () => {
   const s = shotState('cover', '732');
-  const hp = s.hp;
   act(s, { type: 'gear', kind: 'piton' });
-  assert.equal(s.hp, hp, 'pinned wolf must not lunge (crow line is y=4: crow may shoot)');
+  assert.equal(s.hp, 4, 'pinned wolf must not lunge; crow SHOOT 2 lands (6-2)');
+});
+check('quoted cover prices equal act() HP deltas for all four answers', () => {
+  const quoted = [4, 2, 2, 2]; // strike / shove / pin / step south, from the panel above
+  const actions = [{ type: 'strike' }, { type: 'shove' }, { type: 'gear', kind: 'piton' },
+    { type: 'move', dx: 0, dy: 1 }];
+  actions.forEach((a, i) => {
+    const s = shotState('cover', '732');
+    act(s, a);
+    assert.equal(6 - s.hp, quoted[i], `answer ${i} quoted ${quoted[i]}, paid ${6 - s.hp}`);
+  });
 });
 check('death ends the run', () => {
   const s = createGame('732'); s.hp = 1;
   s.enemies = [{ id: 1, type: 'wolf', glyph: 'w', name: 'ridge wolf', x: s.px + 1, y: s.py, hp: 4, maxHp: 4, intent: null, pinned: 0, fleeing: 0, loot: null }];
-  const { refreshIntents } = { refreshIntents: null };
-  act(s, { type: 'wait' }); // intent computed at creation? refresh below covers second turn
-  if (!s.over) act(s, { type: 'wait' });
+  refreshIntents(s);
+  act(s, { type: 'wait' });
   assert.ok(s.over && !s.over.win, JSON.stringify(s.over));
 });
 check('quest completion transforms the return pass', () => {
@@ -100,4 +110,181 @@ check('gear gates: salt melts ice, rope bridges chasm', () => {
   act(s, { type: 'gear', kind: 'rope' });
   assert.equal(s.grid[3][9], '=');
 });
+
+// ---- R4 regressions: every R3 substantive finding, pinned by a test ----
+const staged = (enemies, pack = {}, px = 27, py = 12) => {
+  const s = createGame('732');
+  s.px = px; s.py = py; s.facing = [1, 0]; s.pack = pack; s.enemies = enemies;
+  for (let y = py - 3; y <= py + 3; y++) for (let x = px - 8; x <= px + 8; x++) s.grid[y][x] = '.';
+  refreshIntents(s);
+  return s;
+};
+const foe = (id, type, x, y, hp) => ({ id, type, glyph: type[0], name: type, x, y,
+  hp, maxHp: hp, intent: null, pinned: 0, fleeing: 0, loot: null });
+
+check('targeting: strike/panel name the faced enemy, not the threat', () => {
+  const s = staged([foe(1, 'wolf', 28, 12, 4), foe(2, 'boar', 27, 11, 6)], { piton: 1 });
+  s.enemies[0].name = 'ridge wolf'; s.enemies[1].name = 'bramble boar'; refreshIntents(s);
+  assert.match(choicesNow(s)[0], /STRIKE ridge wolf/);
+  act(s, { type: 'strike' });
+  assert.equal(s.enemies[0].hp, 1); assert.equal(s.enemies[1].hp, 6);
+});
+check('salt quotes and hits the nearest enemy; out of range refuses', () => {
+  const s = staged([foe(1, 'crow', 32, 12, 2), foe(2, 'wolf', 29, 12, 4)], { salt: 1 });
+  s.enemies[0].name = 'stone crow'; s.enemies[1].name = 'ridge wolf'; refreshIntents(s);
+  const plan = gearPlan(s, 'salt');
+  assert.equal(plan.target.name, 'ridge wolf'); assert.match(plan.text, /ridge wolf/);
+  act(s, { type: 'gear', kind: 'salt' });
+  assert.ok(s.enemies[1].fleeing > 0 && !s.enemies[0].fleeing);
+  const far = staged([foe(1, 'crow', 27, 5, 2)], { salt: 1 }); // dist 7, facing east, no ice
+  far.py = 12; refreshIntents(far);
+  assert.equal(gearPlan(far, 'salt').valid, false);
+  assert.equal(act(far, { type: 'gear', kind: 'salt' }), false);
+  assert.equal(far.pack.salt, 1, 'refused salt is not spent');
+});
+check('rope: adjacent and >4 never quoted; 2-4 quoted and pins', () => {
+  for (const [x, valid] of [[28, false], [32, false], [30, true]]) {
+    const s = staged([foe(1, 'wolf', x, 12, 4)], { rope: 1 });
+    assert.equal(gearPlan(s, 'rope').valid, valid, `wolf at ${x}`);
+    if (!valid) assert.ok(!choicesNow(s).some((l) => l.includes('PULL')), choicesNow(s).join('|'));
+  }
+  const s = staged([foe(1, 'wolf', 30, 12, 4)], { rope: 1 });
+  act(s, { type: 'gear', kind: 'rope' });
+  assert.ok(s.enemies[0].pinned > 0 || s.enemies[0].x < 30);
+});
+check('oil: charge slides past on slick; home gate tile never overwritten', () => {
+  const s = staged([foe(1, 'goat', 24, 12, 5)], { oil: 1 });
+  s.enemies[0].name = 'ram goat'; refreshIntents(s);
+  assert.equal(s.enemies[0].intent.kind, 'CHARGE');
+  assert.match(choicesNow(s)[2], /SLICK oil.*no HP lost/);
+  const hp = s.hp; act(s, { type: 'gear', kind: 'oil' });
+  assert.equal(s.hp, hp, 'charge slid past, no damage');
+  const home = createGame('732'); home.px = 2; home.py = 20; home.pack = { oil: 1 }; home.enemies = [];
+  assert.equal(home.grid[20][2], '<');
+  assert.equal(act(home, { type: 'gear', kind: 'oil' }), false);
+  assert.equal(home.grid[20][2], '<', 'home gate intact — no soft-lock');
+  assert.equal(home.pack.oil, 1);
+});
+check('STEP prices wind push, charge line and adjacent lunge', () => {
+  const wind = staged([], {}); wind.grid[12][28] = '>'; refreshIntents(wind);
+  act(wind, { type: 'move', dx: 1, dy: 0 });
+  assert.equal(wind.px, 29, 'wind shoved one extra tile as priced');
+  const goat = staged([foe(1, 'goat', 24, 12, 5)], {});
+  goat.enemies[0].name = 'ram goat'; refreshIntents(goat);
+  assert.match(choicesNow(goat)[3], /STEP (north|south).*no HP lost/);
+  const wolf = staged([foe(1, 'wolf', 28, 12, 4)], {});
+  wolf.enemies[0].name = 'ridge wolf'; refreshIntents(wolf);
+  // every step is priced; cheapest leaves adjacency so no lunge lands
+  assert.match(choicesNow(wolf)[3], /STEP .*no HP lost/);
+  const boxed = staged([foe(1, 'wolf', 28, 12, 4)], {}, 27, 12);
+  boxed.grid[11][27] = '#'; boxed.grid[13][27] = '#'; boxed.grid[12][26] = '*';
+  boxed.enemies[0].name = 'ridge wolf'; refreshIntents(boxed);
+  assert.match(choicesNow(boxed)[3], /STEP west.*bramble bites 1.*you take 1 HP/);
+});
+check('intent execution re-checks range and line (retreat really dodges)', () => {
+  const crow = staged([foe(1, 'crow', 32, 12, 2)], {}); // SHOOT, dist 5
+  crow.enemies[0].name = 'stone crow'; refreshIntents(crow);
+  assert.equal(crow.enemies[0].intent.kind, 'SHOOT');
+  crow.px = 24; // retreat to dist 8 after telegraph
+  const hp = crow.hp; act(crow, { type: 'wait' });
+  assert.equal(crow.hp, hp, 'out-of-range shot misses');
+  const rock = staged([foe(1, 'crow', 32, 12, 2)], {});
+  rock.enemies[0].name = 'stone crow'; refreshIntents(rock);
+  rock.grid[12][30] = '#'; const hp2 = rock.hp; act(rock, { type: 'wait' });
+  assert.equal(rock.hp, hp2, 'shot blocked by rock misses');
+  const goat = staged([foe(1, 'goat', 24, 12, 5)], {});
+  goat.enemies[0].name = 'ram goat'; refreshIntents(goat);
+  goat.px = 30; const hp3 = goat.hp; act(goat, { type: 'wait' });
+  assert.equal(goat.hp, hp3, 'charge beyond 4 misses, no teleport');
+  assert.ok(Math.abs(goat.enemies[0].x - 24) <= 1, 'goat at most stalks one tile');
+});
+check('beast quest: bell/salt only drive a beast within 6', () => {
+  let seed = 1; while (createGame(String(seed)).questKind !== 'beast') seed++;
+  const s = createGame(String(seed));
+  s.pack = { bell: 2, salt: 1 }; // standing at R1 start, beast at R9
+  act(s, { type: 'gear', kind: 'bell' }); act(s, { type: 'gear', kind: 'bell' });
+  assert.ok(!s.questDone && !s.beastDrive, 'remote bell does not drive the beast');
+  const beast = s.enemies.find((e) => e.type === 'beast');
+  s.px = beast.x - 3; s.py = beast.y; s.pack = { bell: 2 }; refreshIntents(s);
+  act(s, { type: 'gear', kind: 'bell' }); act(s, { type: 'gear', kind: 'bell' });
+  assert.ok(s.questDone, 'two bells within earshot drive it out');
+});
+check('bell hunter arrives on a free tile, never on the player', () => {
+  const s = staged([foe(1, 'hunter', 40, 12, 5), foe(2, 'wolf', 29, 12, 4)], { bell: 1 });
+  s.grid[12][21] = '#'; // preferred px-6 tile is rock
+  act(s, { type: 'gear', kind: 'bell' });
+  const h = s.enemies[0];
+  assert.ok(!(h.x === s.px && h.y === s.py) && !SOLID.has(s.grid[h.y][h.x]),
+    `hunter at ${h.x},${h.y} tile ${s.grid[h.y][h.x]}`);
+});
+check('return pass: home reachable BFS for 60 seeds, hunters on free tiles', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const s = createGame(String(seed));
+    s.px = s.shrine.x - 1; s.py = s.shrine.y;
+    transformReturn(s);
+    for (const h of s.enemies.filter((e) => e.type === 'hunter'))
+      assert.ok(!SOLID.has(s.grid[h.y][h.x]) && !(h.x === s.px && h.y === s.py),
+        `seed ${seed} hunter tile ${s.grid[h.y][h.x]}`);
+    const seen = new Set([s.px + ',' + s.py]); const q = [[s.px, s.py]];
+    while (q.length) {
+      const [x, y] = q.pop();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
+        if (seen.has(k) || !s.grid[ny] || SOLID.has(s.grid[ny][nx])) continue;
+        seen.add(k); q.push([nx, ny]);
+      }
+    }
+    assert.ok(seen.has('2,20'), `seed ${seed} changed R${s.changedRegion}: home unreachable`);
+    if (s.changedRegion === 6) {
+      assert.equal(s.grid[12][18], '#'); assert.equal(s.grid[10][18], '+');
+      assert.ok(!SOLID.has(s.grid[10][17]) && !SOLID.has(s.grid[10][19]), 'crack walkable both sides');
+    }
+  }
+});
+check('pack of 4: drop frees a slot, pickup then works; relic clue is honest', () => {
+  assert.equal(PACK_CAP, 4);
+  const s = createGame('732');
+  s.pack = { piton: 2, salt: 1, bell: 1 };
+  s.loot = [{ kind: 'rope', x: s.px, y: s.py }];
+  act(s, { type: 'move', dx: 1, dy: 0 }); act(s, { type: 'move', dx: -1, dy: 0 });
+  assert.equal(packCount(s.pack), 4); assert.ok(!s.pack.rope, 'full pack refuses pickup');
+  const turn = s.turn;
+  act(s, { type: 'drop', kind: 'bell' });
+  assert.equal(s.turn, turn, 'drop is a free action');
+  assert.equal(s.pack.rope, 1, 'dropped bell, took the rope underfoot');
+  for (let seed = 1; seed <= 90; seed++) {
+    const w = generate(seed);
+    if (w.questKind === 'relic') assert.ok(!/bring rope/i.test(w.clue) && /2 free pack slots/.test(w.clue), w.clue);
+    if (w.questKind === 'curse') assert.ok(/lethal at HP 4/.test(w.clue), w.clue);
+  }
+});
+check('dark gallery hides prices without lamp; lamp reveals; ice slides', () => {
+  const s = staged([foe(1, 'shade', 10, 12, 3)], {}, 9, 12); // R6
+  assert.ok(darkHides(s));
+  s.pack = { lamp: 1 }; assert.ok(!darkHides(s));
+  const ice = staged([], {}); ice.grid[12][28] = '~'; refreshIntents(ice);
+  act(ice, { type: 'move', dx: 1, dy: 0 });
+  assert.equal(ice.px, 29, 'bare ice slides one extra tile');
+  const grip = staged([], { salt: 1 }); grip.grid[12][28] = '~'; refreshIntents(grip);
+  act(grip, { type: 'move', dx: 1, dy: 0 });
+  assert.equal(grip.px, 28, 'salt gives grip, no slide');
+});
+check('curse: lethal 4 HP payment refused, survivable payment completes', () => {
+  let seed = 1; while (createGame(String(seed)).questKind !== 'curse') seed++;
+  const s = createGame(String(seed));
+  s.px = s.shrine.x - 1; s.py = s.shrine.y; s.pack = {}; s.hp = 4; s.enemies = [];
+  assert.equal(act(s, { type: 'interact' }), false);
+  assert.ok(!s.over && !s.questDone && s.hp === 4, 'refused, not dead, not complete');
+  s.hp = 5; act(s, { type: 'interact' });
+  assert.ok(s.questDone && s.hp === 5, 'paid 4, shrine rest +4, quest done');
+});
+check('death panel stops quoting; end shot has no beast; ids deterministic', () => {
+  const s = shotState('end', '732');
+  assert.ok(!s.enemies.some((e) => e.type === 'beast' && e.hp > 0));
+  assert.match(choicesNow(s)[0], /Run over/);
+  assert.ok(!choicesNow(s).some((l) => /STRIKE|SHOVE|STEP/.test(l)));
+  const a = createGame('732'), b = createGame('732');
+  assert.deepEqual(a.enemies.map((e) => e.id), b.enemies.map((e) => e.id));
+});
+
 console.log(`\n${passed} tests passed`);

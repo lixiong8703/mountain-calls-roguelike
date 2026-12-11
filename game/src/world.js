@@ -15,14 +15,15 @@ export const regionAt = (x, y) => {
   return REGIONS.find((r) => r.bx === bx && r.by === by);
 };
 export const QUESTS = {
-  relic: { title: 'RECOVER THE RELIC', verb: 'take the Sun Relic from the shrine and carry it home (it fills 2 pack slots)' },
-  curse: { title: 'BREAK THE CURSE', verb: 'break the curse-stone: pay salt+bell, or 4 HP, at the shrine' },
+  relic: { title: 'RECOVER THE RELIC', verb: 'take the Sun Relic from the shrine and carry it home (it fills 2 of your 4 pack slots — drop gear to make room)' },
+  curse: { title: 'BREAK THE CURSE', verb: 'break the curse-stone: pay salt+bell, or 4 HP (lethal at HP 4 or less), at the shrine' },
   beast: { title: 'DRIVE OUT THE BEAST', verb: 'drive the Old Beast from the shrine: salt, bell and wounds all move it' },
 };
-const THEME = { 1: 'T', 2: '%', 3: '~', 4: '>', 5: '*', 6: '.', 7: '.', 8: '.', 9: '^' };
+const THEME = { 1: 'T', 2: ';', 3: '~', 4: '>', 5: '*', 6: '.', 7: '.', 8: '.', 9: '^' };
 export const SOLID = new Set(['#', '^', 'T', 'I', ' ']);
 
 export function generate(seed) {
+  enemySeq = 0; // deterministic ids per pass, even on R restart in one page
   const rng = makeRng('pass:' + seed);
   const grid = Array.from({ length: H }, () => Array(W).fill('.'));
   // Region borders are rock, with one gate on each snake junction.
@@ -77,8 +78,8 @@ export function generate(seed) {
   const clueStone = { x: 27, y: 19 };
   carve(clueStone.x, clueStone.y); grid[clueStone.y][clueStone.x] = '?';
   const changedRegion = [3, 4, 6, 7][rng.int(4)];
-  const counter = questKind === 'relic' ? 'rope (the relic is heavy: 2 pack slots)'
-    : questKind === 'curse' ? 'salt and a bell (or 4 HP)' : 'salt and a bell (wounds work too, slower)';
+  const counter = questKind === 'relic' ? '2 free pack slots (the relic fills 2 of 4 — drop gear with X if full)'
+    : questKind === 'curse' ? 'salt and a bell (or 4 HP — lethal at HP 4 or less)' : 'salt and a bell, used within 6 of the beast (wounds work too, slower)';
   const clue = `Clue (true): ${QUESTS[questKind].title} at R9 Summit Shrine. Bring ${counter}. On the way back, R${changedRegion} ${REGIONS[changedRegion - 1].name} will change.`;
   grid[20][2] = '<';
   // Loot: gear placed so each gate's answer is findable before it.
@@ -130,19 +131,40 @@ export function makeEnemy(type, x, y) {
 }
 
 // The pass changes on the way back. Returns the list of changes (announced + shown).
+// Every change keeps a walkable way home: the low bridge stays, and the R6
+// crack is carved with walkable tiles on BOTH sides (BFS-tested all seeds).
 export function transformReturn(state) {
   const g = state.grid, changes = [];
   const rn = state.changedRegion;
-  if (rn === 7 || true) { // one bridge span always cracks: the way home is never the way in
-    g[3][9] = ' '; changes.push('R7 Chasm Bridges: a bridge span has cracked away (rope or the low bridge)');
-  }
-  if (rn === 3) { for (let y = 17; y < 24; y++) for (let x = 37; x < 54; x++) if (g[y][x] === '~') g[y][x] = '≈'; changes.push('R3 The Icefall: meltwater floods the ice (wading hurts)'); }
+  g[3][9] = ' '; // one bridge span always cracks: the way home is never the way in
+  changes.push('R7 Chasm Bridges: the high bridge span has cracked away (rope, or the low bridge)');
+  if (rn === 3) { for (let y = 17; y < 24; y++) for (let x = 37; x < 54; x++) if (g[y][x] === '~') g[y][x] = '≈'; changes.push('R3 The Icefall: meltwater floods the ice (wading hurts 1)'); }
   if (rn === 4) { for (let y = 9; y < 16; y++) for (let x = 37; x < 54; x++) if (g[y][x] === '>') g[y][x] = '«'; changes.push('R4 Wind Shelf: the wind now blows you back toward the summit'); }
-  if (rn === 6) { g[12][18] = '#'; g[10][18] = '+'; changes.push('R6 Dark Gallery: avalanche seals the old gate; a crack opens north'); }
-  if (rn !== 3 && rn !== 4 && rn !== 6) changes.push(`R${rn} ${REGIONS[rn - 1].name}: rockfall litters the path`);
-  // Hunters come out for whatever you carry home.
-  state.enemies.push(makeEnemy('hunter', 45, 12), makeEnemy('hunter', 27, 4));
-  changes.push('Pass hunters (h) now stalk R4 and R8 — the bell will call them');
+  if (rn === 6) {
+    g[12][18] = '#'; // avalanche seals the old gate
+    g[10][18] = '+'; g[10][17] = '.'; g[10][19] = '.'; g[9][18] = '.'; g[11][18] = '.'; // crack + both sides walkable
+    changes.push('R6 Dark Gallery: avalanche seals the old gate; a crack opens north, walkable both sides');
+  }
+  if (rn === 7) changes.push('R7 was the named region: the cracked span IS the change — the low bridge still holds');
+  // Hunters come out for whatever you carry home — spawned on free walkable
+  // tiles near their posts, never inside rock, on an enemy, or on the player.
+  for (const [hx, hy, label] of [[45, 12, 'R4'], [27, 4, 'R8']]) {
+    const spot = freeTileNear(state, hx, hy);
+    if (spot) state.enemies.push(makeEnemy('hunter', spot[0], spot[1]));
+    changes.push(`A pass hunter (h) now stalks ${label} — the bell will call it`);
+  }
   state.returnChanges = changes;
   return changes;
+}
+export function freeTileNear(state, tx, ty) {
+  for (let r = 0; r < 8; r++)
+    for (let y = ty - r; y <= ty + r; y++) for (let x = tx - r; x <= tx + r; x++) {
+      if (Math.max(Math.abs(x - tx), Math.abs(y - ty)) !== r) continue;
+      const tile = state.grid[y] && state.grid[y][x];
+      if (!tile || SOLID.has(tile) || tile === 'Ω' || tile === '<' || tile === '?') continue;
+      if (x === state.px && y === state.py) continue;
+      if (state.enemies.some((e) => e.hp > 0 && e.x === x && e.y === y)) continue;
+      return [x, y];
+    }
+  return null;
 }
